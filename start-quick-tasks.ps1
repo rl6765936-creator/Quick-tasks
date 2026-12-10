@@ -93,11 +93,25 @@ try {
             if (-not (Test-Path -LiteralPath (Join-Path $root "frontend\dist\index.html"))) { Stop-WithError "Building the interface failed (see the messages above)." }
         }
 
-        # The server runs in its own window, so its log stays visible. Close that window (or Ctrl+C) to stop it.
-        $rootQuoted = $root.Replace("'", "''")
-        $cmd = "`$Host.UI.RawUI.WindowTitle = 'Quick Tasks - server'; Set-Location -LiteralPath '$rootQuoted'; & '.\.venv\Scripts\python.exe' 'server.py'"
-        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
-        Start-Process -FilePath (Join-Path $PSHOME "powershell.exe") -ArgumentList "-NoExit -EncodedCommand $encoded" | Out-Null
+        # The server runs in its own window (run-server.cmd), so its log stays visible.
+        # Started from a plain folder (Windows) so a Hebrew path or spaces in the current folder can't break it;
+        # run-server.cmd moves into the Quick Tasks folder by itself.
+        $serverCmd = Join-Path $root "run-server.cmd"
+        $started = $false
+        try {
+            $psi = New-Object System.Diagnostics.ProcessStartInfo
+            $psi.FileName = Join-Path $env:SystemRoot "System32\cmd.exe"
+            $psi.Arguments = '/c ""' + $serverCmd + '""'
+            $psi.WorkingDirectory = $env:SystemRoot
+            $psi.UseShellExecute = $true
+            [System.Diagnostics.Process]::Start($psi) | Out-Null
+            $started = $true
+        } catch {
+            Write-Host "First way to open the server window failed: $($_.Exception.Message)"
+        }
+        if (-not $started) {
+            Start-Process -FilePath (Join-Path $env:SystemRoot "System32\cmd.exe") -ArgumentList ('/c ""' + $serverCmd + '""') -WorkingDirectory $env:SystemRoot | Out-Null
+        }
 
         Write-Host "Starting Quick Tasks..."
         for ($i = 0; $i -lt 60 -and -not (Test-Server $url); $i++) { Start-Sleep -Seconds 1 }
@@ -105,7 +119,15 @@ try {
     }
 
     Write-Host "Opening $url ..."
-    Start-Process $url
+    try {
+        $open = New-Object System.Diagnostics.ProcessStartInfo
+        $open.FileName = $url
+        $open.WorkingDirectory = $env:SystemRoot
+        $open.UseShellExecute = $true
+        [System.Diagnostics.Process]::Start($open) | Out-Null
+    } catch {
+        & (Join-Path $env:SystemRoot "explorer.exe") $url
+    }
     Write-Host "Done. This window closes in a few seconds."
     try { Stop-Transcript | Out-Null } catch { }
     Start-Sleep -Seconds 4
