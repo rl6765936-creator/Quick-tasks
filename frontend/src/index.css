@@ -1,0 +1,127 @@
+@import "tailwindcss";
+
+/* ------------------------------------------------------------------
+   My Tasks – מערכת העיצוב (זהה ל-My Tasks)
+   כל הצבעים, הפינות והצללים מוגדרים כאן כ-tokens. רכיבים משתמשים
+   בשמות הסמנטיים (bg-surface, text-ink, bg-primary...) ולא בערכי צבע.
+   ------------------------------------------------------------------ */
+@theme {
+  --font-sans: "Rubik", "Segoe UI", "Arial", system-ui, sans-serif;
+
+  /* פלטת הבסיס */
+  --color-cream: #f7f3ea;
+  --color-cream-deep: #efe8da;
+  --color-mint: #d9e8de;
+  --color-mint-soft: #e9f2ec;
+  --color-turquoise: #66bdb4;
+  --color-turquoise-soft: #e3f3f1;
+  --color-teal: #398f89;
+  --color-teal-deep: #2c726d;
+  --color-sand: #d8c5a2;
+  --color-sand-soft: #f3ecdf;
+  --color-charcoal: #343b3a;
+
+  /* תפקידים סמנטיים */
+  --color-canvas: var(--color-cream); /* רקע האפליקציה */
+  --color-surface: #ffffff; /* כרטיסים */
+  --color-surface-alt: var(--color-mint-soft); /* משטחים משניים */
+  --color-line: #e8e1d3; /* קווי הפרדה עדינים */
+  --color-ink: var(--color-charcoal); /* טקסט ראשי */
+  --color-ink-soft: #6b7270; /* טקסט משני */
+  --color-ink-faint: #9aa09e; /* טקסט שולי */
+  --color-primary: var(--color-teal); /* פעולה ראשית (ניגודיות טובה לטקסט לבן) */
+  --color-primary-hover: var(--color-teal-deep);
+  --color-accent: var(--color-turquoise); /* הדגשות ורכיבים אינטראקטיביים */
+  --color-highlight: var(--color-sand); /* הדגשה עדינה בזהב */
+
+  /* מצבים – גוונים רכים שמתאימים לפלטה */
+  --color-success: #4f9d7f;
+  --color-success-soft: #e2f0e8;
+  --color-warning: #b98a3e;
+  --color-warning-soft: #f6eedd;
+  --color-danger: #c0675d;
+  --color-danger-soft: #f8e6e2;
+
+  /* פינות */
+  --radius-card: 1.5rem;
+  --radius-control: 0.875rem;
+
+  /* צללים רכים בגוון חם (לא אפור) */
+  --shadow-soft: 0 1px 2px rgb(52 59 58 / 0.04), 0 4px 16px -4px rgb(52 59 58 / 0.08);
+  --shadow-lift: 0 2px 4px rgb(52 59 58 / 0.05), 0 12px 32px -8px rgb(52 59 58 / 0.14);
+  --shadow-glow: 0 6px 20px -6px rgb(57 143 137 / 0.45);
+}
+
+body {
+  @apply bg-canvas text-ink antialiased;
+  font-family: var(--font-sans);
+}
+
+/* ------------------------------------------------------------------
+   רכיבי בסיס חוזרים (Tailwind v4: @utility מאפשר להשתמש בהם גם ב-@apply)
+   ------------------------------------------------------------------ */
+@utility card {
+  @apply rounded-(--radius-card) bg-surface p-5 shadow-(--shadow-soft) ring-1 ring-line/60;
+}
+@utility card-interactive {
+  @apply card transition duration-200 hover:-translate-y-0.5 hover:shadow-(--shadow-lift);
+}
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-(--radius-control) px-4 py-2.5 text-sm font-medium
+    transition duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50
+    disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility btn-primary {
+  @apply btn bg-primary text-white shadow-(--shadow-glow) hover:bg-primary-hover active:scale-[0.98];
+}
+@utility btn-soft {
+  @apply btn bg-turquoise-soft text-teal-deep hover:bg-mint;
+}
+@utility btn-ghost {
+  @apply btn bg-surface text-ink ring-1 ring-line hover:bg-cream;
+}
+@utility btn-danger {
+  @apply btn bg-danger-soft text-danger ring-1 ring-danger/20 hover:bg-danger-soft/70;
+}
+@utility input {
+  @apply w-full rounded-(--radius-control) border border-line bg-surface px-3.5 py-2.5 text-sm text-ink outline-none
+    transition placeholder:text-ink-faint focus:border-accent focus:ring-4 focus:ring-accent/15;
+}
+
+/* ------------------------------------------------------------------
+   תנועה עדינה
+   ------------------------------------------------------------------ */
+.fade-in {
+  animation: fade-in 0.35s ease-out both;
+}
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.float-soft {
+  animation: float-soft 5s ease-in-out infinite;
+}
+@keyframes float-soft {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fade-in, .float-soft { animation: none; }
+}
+
+
+/* ------------------------------------------------------------------
+   Quick Tasks: תנועות קטנות לכיף
+   ------------------------------------------------------------------ */
+.pop-in { animation: pop-in 0.28s cubic-bezier(.2,.9,.3,1.3) both; }
+@keyframes pop-in { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: none; } }
+.ring-bell { animation: ring-bell 1s ease-in-out 3; transform-origin: 50% 10%; }
+@keyframes ring-bell {
+  0%, 100% { transform: rotate(0); } 15% { transform: rotate(14deg); } 30% { transform: rotate(-12deg); }
+  45% { transform: rotate(9deg); } 60% { transform: rotate(-6deg); } 75% { transform: rotate(3deg); }
+}
+.check-pop { animation: check-pop 0.35s ease-out both; }
+@keyframes check-pop { 0% { transform: scale(.6); } 60% { transform: scale(1.2); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .pop-in, .ring-bell, .check-pop { animation: none; }
+}
