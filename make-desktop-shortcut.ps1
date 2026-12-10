@@ -9,7 +9,7 @@ $shell   = New-Object -ComObject WScript.Shell
 $s = $shell.CreateShortcut($link)
 $s.TargetPath       = $target
 $s.WorkingDirectory = $PSScriptRoot
-$s.WindowStyle      = 7                                   # the small starter window stays minimized
+$s.WindowStyle      = 1                                   # normal window, so an error message can be read
 $s.IconLocation     = (Join-Path $PSScriptRoot "assets\quick-tasks.ico") + ",0"
 $s.Description      = "Quick Tasks - start and open"
 $s.Save()

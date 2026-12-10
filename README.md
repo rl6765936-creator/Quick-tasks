@@ -28,6 +28,16 @@ powershell -ExecutionPolicy Bypass -File .\make-desktop-shortcut.ps1
 
 הכתובת: http://127.0.0.1:8010 (My Tasks נשאר ב-8000, אפשר להריץ את שניהם יחד).
 
+## העברת התיקייה למקום אחר
+
+אפשר להעביר את התיקייה לכל מקום. אחרי ההעברה מריצים שוב, מתוך התיקייה החדשה:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\make-desktop-shortcut.ps1
+```
+
+אם משהו לא עולה, החלון נשאר פתוח עם הודעת השגיאה, והיא נשמרת גם ב-`data\launcher.log`.
+
 ## מפתח OpenAI ל-HelpTask
 
 מעתיקים את `.env.example` ל-`.env` ומדביקים את אותו `OPENAI_API_KEY` שיש ב-My Tasks.
