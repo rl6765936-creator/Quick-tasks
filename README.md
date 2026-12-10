@@ -11,7 +11,14 @@
 
 ## הפעלה ב-Windows
 
-פעם אחת, מתוך התיקייה `quick-tasks` ב-PowerShell:
+פעם אחת ב-PowerShell:
+
+```powershell
+git clone https://github.com/rl6765936-creator/Quick-tasks.git
+cd Quick-tasks
+```
+
+ואז:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\make-desktop-shortcut.ps1
@@ -23,7 +30,7 @@ powershell -ExecutionPolicy Bypass -File .\make-desktop-shortcut.ps1
 
 ## מפתח OpenAI ל-HelpTask
 
-אם יש `OPENAI_API_KEY` בקובץ `.env` של My Tasks (תיקייה אחת למעלה), הוא נלקח משם אוטומטית. אחרת: מעתיקים את `.env.example` ל-`.env` וממלאים.
+מעתיקים את `.env.example` ל-`.env` ומדביקים את אותו `OPENAI_API_KEY` שיש ב-My Tasks.
 
 ## הערות
 
