@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { IconBell, IconCheck, IconSettings } from "../components/icons";
 import { Card } from "../components/ui";
-import type { Settings } from "../lib/api";
+import { api, type Settings } from "../lib/api";
 import { playSound, type SoundName } from "../lib/sound";
 
 const SOUNDS: { id: SoundName; label: string }[] = [
@@ -16,6 +16,7 @@ export default function SettingsPage({ settings, save, testAlert }: {
 }) {
   const [s, setS] = useState(settings);
   const [saved, setSaved] = useState(false);
+  const [bgMsg, setBgMsg] = useState<string | null>(null);
   const [perm, setPerm] = useState(typeof Notification === "undefined" ? "denied" : Notification.permission);
   useEffect(() => setS(settings), [settings]);
 
@@ -75,6 +76,26 @@ export default function SettingsPage({ settings, save, testAlert }: {
         </div>
       </Card>
 
+      <Card title="שבת" subtitle="בשעות האלה אין צלילים והודעות, ו-HelpTask לא משבץ. מה שלא בוצע ביום שישי עובר ליום ראשון.">
+        <label className="flex items-center gap-2 text-sm text-ink">
+          <input type="checkbox" className="h-4 w-4 accent-teal" checked={s.shabbat_mode} onChange={(e) => void update({ shabbat_mode: e.target.checked })} />
+          לשמור על שקט בשבת
+        </label>
+        {s.shabbat_mode && (
+          <div className="mt-3 flex flex-wrap gap-4 text-sm text-ink-soft">
+            {([["shabbat_start", "מיום שישי בשעה"], ["shabbat_end", "עד שבת בשעה"]] as const).map(([key, label]) => (
+              <label key={key} className="flex items-center gap-2">
+                {label}
+                <input type="time" className="input !w-28 !px-2 !py-1" value={s[key]}
+                  onChange={(e) => setS({ ...s, [key]: e.target.value })}
+                  onBlur={() => { if (!s[key]) setS({ ...s, [key]: settings[key] }); else if (s[key] !== settings[key]) void update({ [key]: s[key] }); }} />
+              </label>
+            ))}
+          </div>
+        )}
+        <p className="mt-3 text-xs leading-5 text-ink-faint">השעות קבועות ולא מחושבות לפי העיר או העונה. כדאי להשאיר מרווח.</p>
+      </Card>
+
       <Card title="התראה גם כשהחלון מוסתר" subtitle="הודעה קטנה של Windows, בנוסף לצליל">
         <div className="flex flex-wrap items-center gap-3">
           <label className="flex items-center gap-2 text-sm text-ink">
@@ -88,8 +109,20 @@ export default function SettingsPage({ settings, save, testAlert }: {
         </div>
         <button className="btn-primary mt-4" onClick={testAlert}><IconBell size={16} />ניסיון התראה עכשיו</button>
         <p className="mt-3 text-xs leading-5 text-ink-faint">
-          הצליל נשמע כל עוד הלשונית של Quick Tasks פתוחה בדפדפן (אפשר למזער אותה). אם סוגרים את הדפדפן, לא יהיה צליל.
+          כשהלשונית של Quick Tasks פתוחה (גם ממוזערת), הדפדפן הוא זה שמצלצל.
         </p>
+      </Card>
+
+      <Card title="התראה גם כשהדפדפן סגור" icon={<IconBell size={18} />} subtitle="החלון של השרת מצלצל ומקפיץ הודעת Windows, כל עוד המחשב דלוק והוא פתוח">
+        <label className="flex items-center gap-2 text-sm text-ink">
+          <input type="checkbox" className="h-4 w-4 accent-teal" checked={s.background_alerts} onChange={(e) => void update({ background_alerts: e.target.checked })} />
+          להתריע ברקע
+        </label>
+        <button className="btn-primary mt-4" onClick={() => {
+          setBgMsg("שולח…");
+          api.testBackground().then(() => setBgMsg("נשלחה הודעה. אם לא ראית אותה, בדקי שההודעות וה״נא לא להפריע״ ב-Windows מאפשרים אותה."), (e: Error) => setBgMsg(e.message));
+        }}><IconBell size={16} />ניסיון התראה ברקע</button>
+        {bgMsg && <p role="status" className="mt-3 text-xs leading-5 text-ink-soft">{bgMsg}</p>}
       </Card>
     </div>
   );

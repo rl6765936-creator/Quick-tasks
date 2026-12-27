@@ -62,4 +62,10 @@ export const IconWeek = (p: P) => (
 export const IconDay = (p: P) => (
   <Base {...p}><rect x="4" y="4" width="16" height="16" rx="4" /><path d="M8 9h8M8 12.5h5M8 16h6" /></Base>
 );
+export const IconBook = (p: P) => (
+  <Base {...p}><path d="M12 7c-2-1.6-4.6-2-8-2v13c3.4 0 6 .4 8 2 2-1.6 4.6-2 8-2V5c-3.4 0-6 .4-8 2zM12 7v13" /></Base>
+);
+export const IconShield = (p: P) => (
+  <Base {...p}><path d="M12 3.5 5 6v5.5c0 4.3 2.9 7.4 7 9 4.1-1.6 7-4.7 7-9V6z" /><path d="m9 12 2.2 2.2L15.2 10" /></Base>
+);
 export const IconChevron = (p: P) => <Base {...p}><path d="m9 6 6 6-6 6" /></Base>;

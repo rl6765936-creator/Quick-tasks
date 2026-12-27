@@ -41,6 +41,7 @@
   --color-warning-soft: #f6eedd;
   --color-danger: #c0675d;
   --color-danger-soft: #f8e6e2;
+  --color-must: #c62f2f; /* משימת חובה: אדום ברור */
 
   /* פינות */
   --radius-card: 1.5rem;

@@ -1,31 +1,35 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
-import HelpTask from "./components/HelpTask";
+import HelpTask, { type Ask } from "./components/HelpTask";
 import { RobotAvatar } from "./components/Robot";
-import { IconAssistant, IconBell, IconBellOff, IconCheck, IconClose, IconDay, IconSettings, IconWeek } from "./components/icons";
-import { api, type Settings, type Task } from "./lib/api";
-import { addDays, fmtIn, fromIso, minutesUntil, todayIso, weekStart } from "./lib/dates";
+import { IconAssistant, IconBell, IconBellOff, IconCheck, IconClose, IconDay, IconSettings, IconShield, IconStar, IconWeek } from "./components/icons";
+import { api, type Proposal, type Settings, type Task } from "./lib/api";
+import { addDays, dueAlertKey, fmtIn, fromIso, inShabbat, minutesUntil, snoozeIso, todayIso, weekStart } from "./lib/dates";
 import { audioReady, playSound, unlockAudio } from "./lib/sound";
+import { useProposals } from "./lib/proposals";
 import { useTasks } from "./lib/store";
 import DayPage from "./pages/DayPage";
+import DecisionsPage from "./pages/DecisionsPage";
+import NicePage from "./pages/NicePage";
 import SettingsPage from "./pages/SettingsPage";
 import WeekPage from "./pages/WeekPage";
 
-type Page = "week" | "day" | "settings";
+type Page = "week" | "day" | "nice" | "decisions" | "settings";
 const NAV: { page: Page | "help"; label: string; Icon: ComponentType<{ size?: number }> }[] = [
   { page: "week", label: "השבוע", Icon: IconWeek },
   { page: "day", label: "לפי שעות", Icon: IconDay },
+  { page: "nice", label: "משימות נחמדות", Icon: IconStar },
   { page: "help", label: "HelpTask", Icon: IconAssistant },
+  { page: "decisions", label: "יומן החלטות", Icon: IconShield },
   { page: "settings", label: "הגדרות", Icon: IconSettings },
 ];
-const DEFAULTS: Settings = { name: "", sound: "chime", volume: 0.7, remind_before: 0, notifications: true };
+const DEFAULTS: Settings = { name: "", sound: "chime", volume: 0.7, remind_before: 0, notifications: true, background_alerts: true, shabbat_mode: true, shabbat_start: "15:30", shabbat_end: "21:00" };
 
 function pageFromHash(): Page {
   const v = window.location.hash.replace("#/", "");
-  return v === "day" || v === "settings" ? v : "week";
+  return v === "day" || v === "nice" || v === "decisions" || v === "settings" ? v : "week";
 }
 
-/** מפתח התראה: משתנה אם משנים תאריך או שעה, כך שהתראה תישמע שוב בזמן החדש. */
-const alertKey = (t: Task) => `${t.id}@${t.date}T${t.time}`;
+const TAB_ID = Math.random().toString(36).slice(2) + Date.now().toString(36);
 const FIRED = "quick-tasks:fired";
 const loadFired = (): Record<string, number> => {
   try { return JSON.parse(localStorage.getItem(FIRED) || "{}"); } catch { return {}; }
@@ -48,9 +52,18 @@ export default function App() {
   }, [start, day]);
   const rangeStart = useMemo(() => { const d = fromIso(day); return d < start ? d : start; }, [start, day]);
   const store = useTasks(rangeStart, rangeEnd);
+  const proposals = useProposals(store.reload);
+  const waiting = proposals.all.filter((p) => p.status === "pending").length;
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const [demo, setDemo] = useState(false);
+  const revise = (p: Proposal, reason: string) => {
+    setHelpDraft(""); setHelpOpen(true);
+    setAsk((a) => ({ text: `דחיתי את "${(p.after ?? p.before)?.title}": ${reason}. מה אפשר במקום?`, revises: p.id, n: (a?.n ?? 0) + 1 }));
+  };
 
   useEffect(() => {
     api.settings().then(setSettings).catch(() => {});
+    api.health().then((h) => setDemo(Boolean(h.demo))).catch(() => {});
     const onHash = () => { setPage(pageFromHash()); setHelpOpen(false); };
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setHelpOpen(false); };
     window.addEventListener("keydown", onKey);
@@ -71,29 +84,47 @@ export default function App() {
   const latest = useRef({ tasks: store.tasks, settings });
   latest.current = { tasks: store.tasks, settings };
   useEffect(() => {
-    const check = () => {
+    let running = false;
+    const check = async () => {
+      if (running) return;
+      running = true;
+      try { await ringDue(); } finally { running = false; }
+    };
+    const ringDue = async () => {
+      // מדווחים לשרת שהלשונית פתוחה. כל עוד היא יכולה לצלצל, השרת שותק.
+      const ready = audioReady();
+      const server = await api.heartbeat(TAB_ID, ready, []).catch(() => ({ background: false, rung: [] as string[] }));
       const { tasks, settings: s } = latest.current;
+      if (inShabbat(new Date(), s)) { setAlerts((a) => (a.length ? [] : a)); return; } // גם התראה שנשארה פתוחה נסגרת
       const fired = loadFired();
+      const keys = new Map<string, string>();
       const due = tasks.filter((t) => {
-        if (t.done || !t.time || t.date !== todayIso() || fired[alertKey(t)]) return false;
-        const m = minutesUntil(t.date, t.time) - s.remind_before;
-        return m <= 0 && m > -15; // לא מצלצלים על משהו שעבר לפני יותר מרבע שעה
+        const key = dueAlertKey(t, s.remind_before, fired);
+        if (key) keys.set(t.id, key);
+        return key !== null;
       });
       if (!due.length) return;
       const now = Date.now();
-      due.forEach((t) => { fired[alertKey(t)] = now; });
+      keys.forEach((key) => { fired[key] = now; });
       // שומרים רק את היומיים האחרונים
       Object.keys(fired).forEach((k) => { if (now - fired[k] > 2 * 86_400_000) delete fired[k]; });
       localStorage.setItem(FIRED, JSON.stringify(fired));
       setAlerts((a) => [...a.filter((x) => !due.some((d) => d.id === x.id)), ...due]);
+      // מצלצלים רק על מה שעוד לא צלצל. לשונית שהדפדפן משתיק משאירה את הצליל לשרת.
+      const fresh = due.filter((t) => !server.rung.includes(keys.get(t.id)!));
+      if (!fresh.length || (!ready && server.background)) return;
+      void api.heartbeat(TAB_ID, ready, fresh.map((t) => keys.get(t.id)!)).catch(() => {});
       playSound(s.sound, s.volume);
       if (s.notifications && typeof Notification !== "undefined" && Notification.permission === "granted" && document.hidden) {
-        due.forEach((t) => new Notification(`הגיע הזמן: ${t.title}`, { body: `${t.time} · Quick Tasks`, icon: "/favicon.png", tag: alertKey(t) }));
+        fresh.forEach((t) => new Notification(`הגיע הזמן: ${t.title}`, { body: `${t.time} · Quick Tasks`, icon: "/favicon.png", tag: keys.get(t.id) }));
       }
     };
-    check();
-    const id = window.setInterval(check, 15_000);
-    return () => window.clearInterval(id);
+    void check();
+    const id = window.setInterval(() => void check(), 15_000);
+    // בסגירת הלשונית השרת מתחיל לצלצל במקומה מיד
+    const bye = () => navigator.sendBeacon("/api/heartbeat", new Blob([JSON.stringify({ tab: TAB_ID, ready: false, rung: [] })], { type: "application/json" }));
+    window.addEventListener("pagehide", bye);
+    return () => { window.clearInterval(id); window.removeEventListener("pagehide", bye); };
   }, []);
 
   // כותרת הלשונית מהבהבת כשיש התראה פתוחה
@@ -113,10 +144,8 @@ export default function App() {
   const openHelp = (draft = "") => { setHelpDraft(draft); setHelpOpen(true); };
   const openDay = (d: string) => { setDay(d); navigate("day"); };
   const snooze = (t: Task) => {
-    // נודניק: עוד 5 דקות. משנים את שעת המשימה, וכך ההתראה תישמע שוב.
-    const d = new Date(Date.now() + 5 * 60_000);
-    const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-    void store.update(t, { time });
+    // נודניק: עוד 5 דקות. שעת המשימה עצמה לא משתנה.
+    void store.update(t, { snoozed_until: snoozeIso(5) });
     setAlerts((a) => a.filter((x) => x.id !== t.id));
   };
   const testAlert = () => {
@@ -145,6 +174,7 @@ export default function App() {
                     active ? "bg-turquoise-soft text-teal-deep" : "text-ink-soft hover:bg-cream hover:text-ink"}`}>
                   <span className={`transition ${active ? "text-teal" : "text-ink-faint group-hover:text-teal"}`}><Icon size={20} /></span>
                   {label}
+                  {p === "decisions" && waiting > 0 && <span className="ms-auto rounded-full bg-sand px-2 text-xs text-white" title="ממתינות להחלטה">{waiting}</span>}
                 </button>
               );
             })}
@@ -164,8 +194,10 @@ export default function App() {
 
       <div className="flex min-w-0 flex-1 flex-col pb-20 md:pb-0">
         <main className="mx-auto w-full max-w-7xl flex-1 p-4 md:p-8 md:ps-4">
-          {page === "week" && <WeekPage store={store} start={start} setStart={setStart} name={settings.name} openHelp={openHelp} openDay={openDay} />}
+          {page === "week" && <WeekPage store={store} start={start} setStart={setStart} settings={settings} openHelp={openHelp} openDay={openDay} />}
           {page === "day" && <DayPage store={store} day={day} setDay={setDay} />}
+          {page === "nice" && <NicePage />}
+          {page === "decisions" && <DecisionsPage store={proposals} onRevise={revise} />}
           {page === "settings" && (
             <SettingsPage settings={settings} testAlert={testAlert}
               save={async (s) => { setSettings(s); await api.saveSettings(s).catch(() => {}); }} />
@@ -181,7 +213,7 @@ export default function App() {
         </button>
       )}
 
-      <HelpTask open={helpOpen} onClose={() => setHelpOpen(false)} draft={helpDraft} store={store} />
+      <HelpTask open={helpOpen} onClose={() => setHelpOpen(false)} draft={helpDraft} proposals={proposals} ask={ask} onRevise={revise} openLog={() => navigate("decisions")} demo={demo} />
 
       {/* ---------- התראות ---------- */}
       <div className="fixed inset-x-0 top-4 z-50 flex flex-col items-center gap-2 px-4">
@@ -215,7 +247,7 @@ export default function App() {
 
       {/* ניווט תחתון במסך צר */}
       <nav className="fixed inset-x-3 bottom-3 z-20 flex justify-around rounded-(--radius-card) bg-surface/95 p-1.5 shadow-(--shadow-lift) ring-1 ring-line/60 backdrop-blur md:hidden">
-        {NAV.map(({ page: p, label, Icon }) => {
+        {NAV.filter((n) => n.page !== "decisions").map(({ page: p, label, Icon }) => {
           const active = p === "help" ? helpOpen : page === p && !helpOpen;
           return (
             <button key={p} onClick={() => navigate(p)} aria-current={active ? "page" : undefined}

@@ -1,7 +1,9 @@
 # Quick Tasks - start the server (in its own window) and open the app in the browser.
 # Used by the "Quick Tasks" desktop shortcut (see make-desktop-shortcut.ps1).
 # First run: creates .venv, installs the packages and builds the interface by itself.
-# If the server is already running, it only opens the browser.
+# After an update (git pull) the interface is rebuilt by itself when its source files changed.
+# If the server is already running, it only opens the browser. To load an update, close the
+# server window first and then start again.
 # Everything this window prints is also saved to data\launcher.log, and on any error
 # the window stays open until Enter is pressed, so the message can be read.
 # The folder can be moved anywhere: after moving, run make-desktop-shortcut.ps1 again.
@@ -49,6 +51,23 @@ function Test-Venv([string]$python) {
     }
 }
 
+# One fingerprint for the content of the given files and folders (dates do not matter).
+function Get-Fingerprint([string[]]$paths) {
+    $hashes = foreach ($p in $paths) {
+        if (Test-Path -LiteralPath $p) {
+            Get-ChildItem -LiteralPath $p -Recurse -File | Sort-Object FullName | ForEach-Object {
+                $_.Name + ":" + (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+            }
+        }
+    }
+    return ($hashes -join "|")
+}
+
+function Read-Stamp([string]$file) {
+    if (Test-Path -LiteralPath $file) { return ([System.IO.File]::ReadAllText($file)).Trim() }
+    return ""
+}
+
 try {
     Write-Host "Quick Tasks folder: $root"
     $venv = Join-Path $root ".venv"
@@ -64,6 +83,7 @@ try {
 
     if (Test-Server $url) {
         Write-Host "Quick Tasks is already running."
+        Write-Host "(After an update: close the 'Quick Tasks - server' window and start again.)"
     } else {
         # Python packages: create or repair the .venv when needed
         if (-not (Test-Venv $python)) {
@@ -83,14 +103,44 @@ try {
             }
         }
 
-        # Build the interface once if it was never built
-        if (-not (Test-Path -LiteralPath (Join-Path $root "frontend\dist\index.html"))) {
-            Write-Host "Building the interface (first time only)..."
-            Push-Location -LiteralPath (Join-Path $root "frontend")
-            if (-not (Test-Path "node_modules")) { & npm install }
-            & npm run build
-            Pop-Location
-            if (-not (Test-Path -LiteralPath (Join-Path $root "frontend\dist\index.html"))) { Stop-WithError "Building the interface failed (see the messages above)." }
+        # Build the interface if it was never built, or if its source files changed since the last build
+        $front = Join-Path $root "frontend"
+        $index = Join-Path $front "dist\index.html"
+        $buildStamp = Join-Path $logDir "build-stamp.txt"
+        $packStamp = Join-Path $logDir "packages-stamp.txt"
+        $packNow = Get-Fingerprint @((Join-Path $front "package.json"), (Join-Path $front "package-lock.json"))
+        $buildNow = $packNow + "|" + (Get-Fingerprint @((Join-Path $front "src"), (Join-Path $front "public"), (Join-Path $front "index.html"), (Join-Path $front "vite.config.ts"), (Join-Path $front "tsconfig.json")))
+        $hadBuild = Test-Path -LiteralPath $index
+        if (-not $hadBuild -or (Read-Stamp $buildStamp) -ne $buildNow) {
+            Write-Host "Building the interface (first time, or after an update)..."
+            $built = $false
+            Push-Location -LiteralPath $front
+            try {
+                $ready = $true
+                # Packages installed before this stamp existed are kept, without a new download
+                if ((Test-Path "node_modules") -and -not (Test-Path -LiteralPath $packStamp)) { [System.IO.File]::WriteAllText($packStamp, $packNow) }
+                if (-not (Test-Path "node_modules") -or (Read-Stamp $packStamp) -ne $packNow) {
+                    # "ci" installs exactly what package-lock.json lists and leaves that file unchanged
+                    & npm ci
+                    $ready = $LASTEXITCODE -eq 0
+                    if ($ready) { [System.IO.File]::WriteAllText($packStamp, $packNow) }
+                }
+                if ($ready) {
+                    & npm run build
+                    $built = $LASTEXITCODE -eq 0
+                }
+            } catch {
+                Write-Host $_.Exception.Message
+            } finally {
+                Pop-Location
+            }
+            if ($built -and (Test-Path -LiteralPath $index)) {
+                [System.IO.File]::WriteAllText($buildStamp, $buildNow)
+            } elseif ($hadBuild -and (Test-Path -LiteralPath $index)) {
+                Write-Host "Building the update failed. Opening the previous interface for now." -ForegroundColor Yellow
+            } else {
+                Stop-WithError "Building the interface failed (see the messages above)."
+            }
         }
 
         # The server runs in its own window (run-server.cmd), so its log stays visible.

@@ -1,17 +1,23 @@
-// HelpTask: עוזר קטן שנפתח מהצד. מציע משימות, ושום דבר לא נכנס ללוח בלי לחיצה על "הוספה".
+// HelpTask: עוזר קטן שנפתח מהצד. מציע הוספה, שינוי ומחיקה, ושום דבר לא קורה בלוח בלי אישור.
 import { useEffect, useRef, useState } from "react";
-import { ApiError, api, type ChatMsg, type Suggestion } from "../lib/api";
-import { DAY_NAMES, fmtDayMonth, fromIso, nowHHMM, todayIso } from "../lib/dates";
-import type { Store } from "../lib/store";
+import { ApiError, api, type ChatMsg, type Proposal } from "../lib/api";
+import { nowHHMM, todayIso } from "../lib/dates";
+import type { ProposalStore } from "../lib/proposals";
+import ProposalCard from "./ProposalCard";
 import { RobotAvatar, RobotHero } from "./Robot";
-import { IconBell, IconCheck, IconClose, IconPlus, IconSend } from "./icons";
+import { Chip } from "./ui";
+import { IconCheck, IconClose, IconSend, IconShield } from "./icons";
 
-interface Turn extends ChatMsg { suggestions?: Suggestion[]; added?: boolean[] }
+/** בקשה שמגיעה מבחוץ: חלופה להצעה שנדחתה, גם מתוך יומן ההחלטות. n משתנה בכל בקשה. */
+export interface Ask { text: string; revises: string; n: number }
 
 const STARTERS = ["תסדר לי את מחר", "יש לי מבחן ביום חמישי, תעזור לי להתכונן", "תכניס לי הפסקה כל יום ב-16:00", "מה יש לי היום?"];
 
-export default function HelpTask({ open, onClose, draft, store }: { open: boolean; onClose: () => void; draft: string; store: Store }) {
-  const [turns, setTurns] = useState<Turn[]>([]);
+export default function HelpTask({ open, onClose, draft, proposals, ask, onRevise, openLog, demo }: {
+  open: boolean; onClose: () => void; draft: string; proposals: ProposalStore; ask: Ask | null;
+  onRevise: (p: Proposal, reason: string) => void; openLog: () => void; demo: boolean;
+}) {
+  const [turns, setTurns] = useState<ChatMsg[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -21,27 +27,29 @@ export default function HelpTask({ open, onClose, draft, store }: { open: boolea
   useEffect(() => { if (open) { if (draft) setText(draft); setTimeout(() => inputRef.current?.focus(), 50); } }, [open, draft]);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [turns, busy]);
 
-  const send = async (content: string) => {
+  const send = async (content: string, revises?: string) => {
     const c = content.trim();
     if (!c || busy) return;
-    const next: Turn[] = [...turns, { role: "user", content: c }];
-    setTurns(next); setText(""); setBusy(true); setErr(null);
+    const next: ChatMsg[] = [...turns, { role: "user", content: c }];
+    setTurns(next); if (!revises) setText(""); setBusy(true); setErr(null);
     try {
-      const res = await api.help(next.slice(-16).map(({ role, content }) => ({ role, content })), todayIso(), nowHHMM());
-      setTurns([...next, { role: "assistant", content: res.reply || "הנה מה שאני מציע:", suggestions: res.suggestions, added: res.suggestions.map(() => false) }]);
+      const res = await api.help(next.slice(-16).map((t) => ({ ...t, content: t.content.slice(0, 4000) })), todayIso(), nowHHMM(), revises);
+      proposals.merge(res.proposals);
+      setTurns([...next, { role: "assistant", content: res.reply || "הנה מה שאני מציע:", proposals: res.proposals.map((p) => p.id) }]);
     } catch (e) {
       setErr(e instanceof ApiError && e.code === "missing_api_key"
         ? "חסר מפתח OpenAI. מוסיפים OPENAI_API_KEY לקובץ .env ומפעילים מחדש."
         : e instanceof Error ? e.message : String(e));
     } finally { setBusy(false); }
   };
+  useEffect(() => { if (ask) void send(ask.text, ask.revises); }, [ask?.n]);
 
-  const addSug = async (ti: number, si: number) => {
-    const t = turns[ti];
-    const s = t.suggestions![si];
-    if (t.added![si]) return;
-    setTurns((ts) => ts.map((x, i) => (i === ti ? { ...x, added: x.added!.map((a, j) => (j === si ? true : a)) } : x)));
-    await store.add(s.date, s.title, s.time);
+  // "לאשר הכול" כולל רק הוספות ושינויים בלי אזהרה. מחיקה ומה שמתנגש מחכים להחלטה נפרדת.
+  const simple = (ids: string[] = []) => ids.map(proposals.byId).filter((p): p is Proposal => Boolean(p && p.status === "pending" && p.type !== "delete" && !p.warnings.length));
+  const approveAll = async (ids?: string[]) => {
+    setBusy(true); setErr(null);
+    for (const p of simple(ids)) { const e = await proposals.approve(p); if (e) { setErr(e); break; } }
+    setBusy(false);
   };
 
   return (
@@ -55,9 +63,10 @@ export default function HelpTask({ open, onClose, draft, store }: { open: boolea
         <header className="flex items-center gap-3 border-b border-line bg-surface px-5 py-4">
           <RobotAvatar size={42} />
           <div className="flex-1">
-            <div className="font-semibold text-ink">HelpTask</div>
+            <div className="flex items-center gap-2 font-semibold text-ink">HelpTask{demo && <Chip tone="gold">הדגמה · תשובות מוכנות מראש</Chip>}</div>
             <div className="text-xs text-ink-faint">עוזר קטן לסידור השבוע</div>
           </div>
+          <button onClick={openLog} title="יומן החלטות" aria-label="יומן החלטות" className="rounded-full p-2 text-teal hover:bg-turquoise-soft"><IconShield size={20} /></button>
           <button onClick={onClose} className="rounded-full p-2 text-ink-soft hover:bg-cream" aria-label="סגירה"><IconClose size={20} /></button>
         </header>
 
@@ -66,7 +75,7 @@ export default function HelpTask({ open, onClose, draft, store }: { open: boolea
             <div className="fade-in flex flex-col items-center gap-4 text-center">
               <RobotHero className="h-40 w-40" mirrored />
               <p className="max-w-xs text-sm leading-6 text-ink-soft">
-                שלום! אני HelpTask. ספרו לי מה צריך לעשות, ואציע איפה לשבץ את זה. אתם מחליטים מה נכנס ללוח.
+                שלום! אני HelpTask. ספרו לי מה צריך, ואציע מה להוסיף, להזיז או למחוק. שום דבר לא משתנה בלוח בלי אישור שלכם.
               </p>
               <div className="flex flex-wrap justify-center gap-2">
                 {STARTERS.map((s) => (
@@ -83,30 +92,12 @@ export default function HelpTask({ open, onClose, draft, store }: { open: boolea
                 <RobotAvatar size={32} />
                 <div className="min-w-0 flex-1">
                   <div className="rounded-2xl rounded-ss-md bg-surface px-4 py-2.5 text-sm leading-6 text-ink shadow-(--shadow-soft) ring-1 ring-line/60 whitespace-pre-wrap">{t.content}</div>
-                  {t.suggestions && t.suggestions.length > 0 && (
-                    <div className="mt-2 flex flex-col gap-1.5">
-                      {t.suggestions.map((s, si) => {
-                        const d = fromIso(s.date);
-                        return (
-                          <div key={si} className="flex items-center gap-2 rounded-2xl bg-mint-soft px-3 py-2 text-sm ring-1 ring-mint">
-                            <div className="min-w-0 flex-1">
-                              <div className="truncate font-medium text-ink">{s.title}</div>
-                              <div className="flex items-center gap-1 text-xs text-ink-soft">
-                                יום {DAY_NAMES[d.getDay()]}, {fmtDayMonth(d)}
-                                {s.time && <><IconBell size={11} className="ms-1 text-teal" /><span dir="ltr">{s.time}</span></>}
-                              </div>
-                            </div>
-                            <button onClick={() => void addSug(ti, si)} disabled={t.added![si]}
-                              className={t.added![si] ? "btn !px-2.5 !py-1.5 text-xs text-success" : "btn-primary !px-2.5 !py-1.5 text-xs"}>
-                              {t.added![si] ? <><IconCheck size={14} />נוסף</> : <><IconPlus size={14} />הוספה</>}
-                            </button>
-                          </div>
-                        );
-                      })}
-                      {t.suggestions.length > 1 && t.added!.some((a) => !a) && (
-                        <button className="btn-soft self-start !py-1.5 text-xs"
-                          onClick={() => t.suggestions!.forEach((_, si) => void addSug(ti, si))}>
-                          להוסיף את כולן
+                  {t.proposals && t.proposals.length > 0 && (
+                    <div className="mt-2 flex flex-col gap-2">
+                      {t.proposals.map((id) => { const p = proposals.byId(id); return p && <ProposalCard key={id} proposal={p} store={proposals} onRevise={onRevise} />; })}
+                      {simple(t.proposals).length > 1 && (
+                        <button disabled={busy} className="btn-soft self-start !py-1.5 text-xs" onClick={() => void approveAll(t.proposals)}>
+                          <IconCheck size={14} />לאשר את {simple(t.proposals).length} ההצעות הפשוטות
                         </button>
                       )}
                     </div>
@@ -128,7 +119,7 @@ export default function HelpTask({ open, onClose, draft, store }: { open: boolea
         </div>
 
         <form className="flex items-end gap-2 border-t border-line bg-surface p-3" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
-          <textarea ref={inputRef} rows={1} value={text} onChange={(e) => setText(e.target.value)}
+          <textarea ref={inputRef} rows={1} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(text); } }}
             placeholder="למשל: ביום שני צריך לקנות מתנה ולהתקשר לסבא" className="input max-h-32 min-h-11 resize-none leading-6" />
           <button type="submit" className="btn-primary !px-3" disabled={!text.trim() || busy} aria-label="שליחה"><IconSend size={18} /></button>

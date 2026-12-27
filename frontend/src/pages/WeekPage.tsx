@@ -1,13 +1,15 @@
 // תצוגת השבוע: כרטיס לכל יום. כותבים משימה בכרטיס של היום ולוחצים Enter. שעה = צליל.
 import { useEffect, useRef, useState } from "react";
 import officeScene from "../assets/robot/robot-office.webp";
+import ExamDialog from "../components/ExamDialog";
+import HomeworkDialog from "../components/HomeworkDialog";
 import { RobotAvatar } from "../components/Robot";
 import { QuickAdd, TaskItem } from "../components/TaskItem";
-import { IconArrow, IconBell, IconCheck, IconChevron, IconSparkle } from "../components/icons";
+import { IconArrow, IconBell, IconBook, IconCalendar, IconCheck, IconChevron, IconSparkle } from "../components/icons";
 import { Chip, ErrorBox, ProgressRing } from "../components/ui";
-import type { Task } from "../lib/api";
+import type { Settings, Task } from "../lib/api";
 import {
-  DAY_NAMES, addDays, fmtDayMonth, fmtIn, hebrewDate, hebrewDay, iso, minutesUntil, todayIso,
+  DAY_NAMES, addDays, atTime, fmtDayMonth, fmtIn, hebrewDate, hebrewDay, inShabbat, iso, minutesUntil, todayIso,
 } from "../lib/dates";
 import { byTime, type Store } from "../lib/store";
 
@@ -19,16 +21,17 @@ function greeting(now = new Date()) {
   return "לילה טוב";
 }
 
-export function nextAlert(tasks: Task[]) {
+export function nextAlert(tasks: Task[], settings: Settings) {
   return tasks
-    .filter((t) => !t.done && t.time && minutesUntil(t.date, t.time) >= 0)
+    .filter((t) => !t.done && t.time && minutesUntil(t.date, t.time) >= 0 && !inShabbat(atTime(t.date, t.time), settings))
     .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
 }
 
-export default function WeekPage({ store, start, setStart, name, openHelp, openDay }: {
-  store: Store; start: Date; setStart: (d: Date) => void; name: string;
+export default function WeekPage({ store, start, setStart, settings, openHelp, openDay }: {
+  store: Store; start: Date; setStart: (d: Date) => void; settings: Settings;
   openHelp: (draft?: string) => void; openDay: (date: string) => void;
 }) {
+  const { name } = settings;
   const today = todayIso();
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
   const weekIsos = days.map(iso);
@@ -36,8 +39,10 @@ export default function WeekPage({ store, start, setStart, name, openHelp, openD
   const done = inWeek.filter((t) => t.done).length;
   const todayTasks = store.tasks.filter((t) => t.date === today);
   const todayLeft = todayTasks.filter((t) => !t.done).length;
-  const next = nextAlert(store.tasks);
+  const next = nextAlert(store.tasks, settings);
   const isThisWeek = weekIsos.includes(today);
+  const [homework, setHomework] = useState<string | null>(null);
+  const [exam, setExam] = useState(false);
   const [, tick] = useState(0);
   useEffect(() => { const id = setInterval(() => tick((x) => x + 1), 30_000); return () => clearInterval(id); }, []);
 
@@ -112,6 +117,7 @@ export default function WeekPage({ store, start, setStart, name, openHelp, openD
         {!isThisWeek && (
           <button className="btn-soft !py-2" onClick={() => setStart(addDays(new Date(), -new Date().getDay()))}>חזרה להיום</button>
         )}
+        <button className="btn-soft !py-2" onClick={() => setExam(true)}><IconCalendar size={16} />מבחן חדש</button>
         <p className="ms-auto hidden text-xs text-ink-faint md:block">טיפ: אפשר לכתוב שעה בתוך המשימה, למשל "16:30 להתקשר לסבא". גוררים משימה כדי להעביר יום.</p>
       </div>
 
@@ -125,6 +131,7 @@ export default function WeekPage({ store, start, setStart, name, openHelp, openD
             tasks={store.tasks.filter((t) => t.date === weekIsos[i]).sort(byTime)}
             store={store}
             openDay={openDay}
+            openHomework={setHomework}
           />
         ))}
         <section className="fade-in flex flex-col justify-between gap-4 rounded-(--radius-card) bg-mint-soft p-5 ring-1 ring-mint">
@@ -144,12 +151,14 @@ export default function WeekPage({ store, start, setStart, name, openHelp, openD
           </div>
         </section>
       </div>
+      {exam && <ExamDialog store={store} settings={settings} onClose={() => setExam(false)} />}
+      {homework && <HomeworkDialog day={homework} store={store} settings={settings} onClose={() => setHomework(null)} />}
     </div>
   );
 }
 
-function DayCard({ date, tasks, store, openDay, ref }: {
-  date: Date; tasks: Task[]; store: Store; openDay: (date: string) => void; ref?: React.Ref<HTMLDivElement>;
+function DayCard({ date, tasks, store, openDay, openHomework, ref }: {
+  date: Date; tasks: Task[]; store: Store; openDay: (date: string) => void; openHomework: (date: string) => void; ref?: React.Ref<HTMLDivElement>;
 }) {
   const d = iso(date);
   const today = todayIso();
@@ -184,6 +193,7 @@ function DayCard({ date, tasks, store, openDay, ref }: {
           </div>
           <div className="text-xs text-ink-faint group-hover:text-teal">{fmtDayMonth(date)} · {hebrewDay(date)}</div>
         </button>
+        <div className="flex shrink-0 items-center gap-1.5">
         {tasks.length > 0 && (
           <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
             done === tasks.length ? "bg-success-soft text-success" : "bg-cream text-ink-soft"
@@ -192,6 +202,9 @@ function DayCard({ date, tasks, store, openDay, ref }: {
             {done}/{tasks.length}
           </span>
         )}
+          <button onClick={() => openHomework(d)} title="שיעורי בית שנתנו היום" aria-label="שיעורי בית"
+            className="rounded-full bg-turquoise-soft p-1.5 text-teal-deep transition hover:bg-mint"><IconBook size={16} /></button>
+        </div>
       </header>
 
       <ul className="flex flex-1 flex-col gap-0.5">
